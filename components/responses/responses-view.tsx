@@ -148,7 +148,7 @@ export function ResponsesView() {
   const [formsLoading, setFormsLoading] = useState(true)
   const [dataLoading, setDataLoading] = useState(false)
   const [downloadLoading, setDownloadLoading] = useState(false)
-  const [analytics, setAnalytics] = useState<Record<string, unknown> | null>(null)
+  const [analytics, setAnalytics] = useState<any | null>(null)
   const [analyticsLoading, setAnalyticsLoading] = useState(false)
   const [analyticsError, setAnalyticsError] = useState<string | null>(null)
 
@@ -495,20 +495,23 @@ export function ResponsesView() {
                       Total Responses
                     </p>
 
-                    {analytics.lastUpdated && (
+                    {analytics.lastUpdated ? (
                       <p className="mt-2 text-xs text-muted-foreground">
                         Last updated:{" "}
-                        {new Date(analytics.lastUpdated).toLocaleString()}
+                        {new Date(String(analytics.lastUpdated)).toLocaleString()}
                       </p>
-                    )}
+                    ) : null}
                   </div>
 
                   <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
-                    {(analytics.questionsAnalytics as Array<Record<string, unknown>> | undefined)?.map((qa) => {
+                    {(analytics.questionsAnalytics as any[] | undefined)?.map((qa: any) => {
                       const question = formDetail?.questions.find(
                         (q) => q._id === String(qa.questionId)
                       )
                       const qaType = String(qa.type)
+                      const numberStats = qa.numberStats as any
+                      const optionStats = qa.optionStats as any[]
+                      const checkboxStats = qa.checkboxStats as any[]
 
                       return (
                         <div
@@ -528,7 +531,7 @@ export function ResponsesView() {
                           </div>
 
                           <div className="text-sm text-muted-foreground">
-                            {qaType === "number" && qa.numberStats ? (
+                            {qaType === "number" && numberStats ? (
                               <div className="grid grid-cols-2 gap-2 sm:gap-3 md:grid-cols-3 xl:grid-cols-6">
                                 <div className="rounded-lg border p-2 sm:p-3">
                                   <div className="text-xs text-muted-foreground">
@@ -536,7 +539,7 @@ export function ResponsesView() {
                                   </div>
 
                                   <div className="mt-1 text-lg font-semibold text-foreground">
-                                    {qa.numberStats.count}
+                                    {numberStats.count}
                                   </div>
                                 </div>
 
@@ -546,7 +549,7 @@ export function ResponsesView() {
                                   </div>
 
                                   <div className="mt-1 text-lg font-semibold text-foreground">
-                                    {qa.numberStats.min ?? "-"}
+                                    {numberStats.min ?? "-"}
                                   </div>
                                 </div>
 
@@ -556,7 +559,7 @@ export function ResponsesView() {
                                   </div>
 
                                   <div className="mt-1 text-lg font-semibold text-foreground">
-                                    {qa.numberStats.max ?? "-"}
+                                    {numberStats.max ?? "-"}
                                   </div>
                                 </div>
 
@@ -566,8 +569,8 @@ export function ResponsesView() {
                                   </div>
 
                                   <div className="mt-1 text-lg font-semibold text-foreground">
-                                    {typeof qa.numberStats.mean === "number"
-  ? qa.numberStats.mean.toFixed(2)
+                                    {typeof numberStats.mean === "number"
+  ? numberStats.mean.toFixed(2)
   : "-"}
                                   </div>
                                 </div>
@@ -578,8 +581,8 @@ export function ResponsesView() {
                                   </div>
 
                                   <div className="mt-1 text-lg font-semibold text-foreground">
-                                    {typeof qa.numberStats.median === "number"
-  ? qa.numberStats.median.toFixed(2)
+                                    {typeof numberStats.median === "number"
+  ? numberStats.median.toFixed(2)
   : "-"}
                                   </div>
                                 </div>
@@ -590,11 +593,11 @@ export function ResponsesView() {
                                   </div>
 
                                   <div className="mt-1 text-lg font-semibold text-foreground">
-                                    {qa.numberStats.mode ?? "-"}
+                                    {numberStats.mode ?? "-"}
                                   </div>
                                 </div>
                               </div>
-                            ) : qaType === "radio" && qa.optionStats ? (
+                            ) : qaType === "radio" && optionStats ? (
                               <div className="w-full">
                                 <div className="w-full">
                                   <div className="h-[260px] w-full sm:h-[320px] md:h-[340px]">
@@ -604,7 +607,7 @@ export function ResponsesView() {
                                     >
                                       <PieChart>
                                         <Pie
-                                          data={qa.optionStats}
+                                          data={optionStats}
                                           dataKey="count"
                                           nameKey="option"
                                           cx="50%"
@@ -619,7 +622,7 @@ export function ResponsesView() {
                                           }
                                           labelLine={false}
                                         >
-                                          {qa.optionStats.map(
+                                          {optionStats.map(
                                             (_: unknown, idx: number) => (
                                               <Cell
                                                 key={`cell-${idx}`}
@@ -647,7 +650,7 @@ export function ResponsesView() {
                                   </div>
                                 </div>
                               </div>
-                            ) : qaType === "checkbox" && qa.checkboxStats ? (
+                            ) : qaType === "checkbox" && checkboxStats ? (
                               <div className="w-full overflow-hidden">
                                 <div className="h-[260px] w-full sm:h-[320px]">
                                   <ResponsiveContainer
@@ -655,7 +658,7 @@ export function ResponsesView() {
                                     height="100%"
                                   >
                                     <BarChart
-                                      data={qa.checkboxStats}
+                                      data={checkboxStats}
                                       margin={{
                                         top: 10,
                                         right: 10,
@@ -702,7 +705,7 @@ export function ResponsesView() {
                                         radius={[8, 8, 0, 0]}
                                         maxBarSize={52}
                                       >
-                                        {qa.checkboxStats.map(
+                                        {checkboxStats.map(
                                           (_: unknown, idx: number) => (
                                             <Cell
                                               key={`bar-${idx}`}
@@ -726,7 +729,7 @@ export function ResponsesView() {
                                 </div>
 
                                 <div className="mt-1 text-xl font-semibold text-foreground">
-                                  {qa.numberStats?.count ?? 0}
+                                  {numberStats?.count ?? 0}
                                 </div>
                               </div>
                             )}
