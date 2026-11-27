@@ -1,7 +1,7 @@
 "use client"
 
 import { useRouter } from "next/navigation"
-import { useCallback, useState } from "react"
+import { useState } from "react"
 import {
   CheckIcon,
   ChevronDownIcon,
@@ -14,6 +14,7 @@ import {
 } from "lucide-react"
 
 import { useAuth } from "@/contexts/auth-provider"
+import { AppNavLinks } from "@/components/nav/app-nav"
 import {
   ApiRequestError,
   createForm,
@@ -37,18 +38,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu"
-import {
-  Field,
-  FieldError,
-  FieldGroup,
-  FieldLabel,
-} from "@/components/ui/field"
+
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import {
@@ -286,10 +276,13 @@ export default function CreateFormPage() {
     }
   }
 
+  const publicLink = createdFormSlug
+    ? `${typeof window === "undefined" ? "" : window.location.origin}/f/${createdFormSlug}`
+    : ""
+
   const copyFormLink = () => {
-    if (createdFormSlug) {
-      const link = `https://www.diyforms.in/${createdFormSlug}`
-      navigator.clipboard.writeText(link)
+    if (publicLink) {
+      navigator.clipboard.writeText(publicLink)
       setCopied(true)
       setTimeout(() => setCopied(false), 2000)
     }
@@ -300,6 +293,9 @@ export default function CreateFormPage() {
       <header className="sticky top-0 z-40 border-b border-border bg-background/80 backdrop-blur-md">
         <div className="mx-auto flex h-16 max-w-5xl items-center justify-between gap-4 px-4 sm:px-6">
           <h1 className="text-lg font-semibold">Create Form</h1>
+          <div className="hidden lg:block">
+            <AppNavLinks />
+          </div>
           <Button
             variant="outline"
             onClick={() => router.push("/")}
@@ -327,7 +323,7 @@ export default function CreateFormPage() {
 
             <div className="flex items-center gap-2 rounded-lg border border-border bg-muted p-3">
               <code className="flex-1 text-sm text-muted-foreground">
-                https://www.diyforms.in/{createdFormSlug}
+                {publicLink}
               </code>
               <Button
                 size="sm"

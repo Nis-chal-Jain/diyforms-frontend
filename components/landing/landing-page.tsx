@@ -11,6 +11,8 @@ import {
   SkillsRadarChart,
   ProjectsDonutChart,
 } from "@/components/morecharts"
+import Link from "next/link"
+
 import { AuthDialogs } from "@/components/auth/auth-dialogs"
 import { Button } from "@/components/ui/button"
 import heroImage from "./hero.png"
@@ -309,13 +311,13 @@ export function LandingPage() {
       <p>© {new Date().getFullYear()} DIY Forms. All rights reserved.</p>
 
       <div className="flex gap-6">
-        <a href="/privacy" className="hover:text-foreground">
+        <Link href="/privacy" className="hover:text-foreground">
           Privacy
-        </a>
+        </Link>
 
-        <a href="/terms" className="hover:text-foreground">
+        <Link href="/terms" className="hover:text-foreground">
           Terms
-        </a>
+        </Link>
       </div>
     </div>
   </div>

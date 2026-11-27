@@ -3,6 +3,7 @@
 import Link from "next/link"
 import { useCallback, useEffect, useState } from "react"
 import {
+  BotIcon,
   FileTextIcon,
   LayoutDashboardIcon,
   Loader2Icon,
@@ -18,6 +19,7 @@ import {
 } from "lucide-react"
 
 import { useAuth } from "@/contexts/auth-provider"
+import { AppNavLinks } from "@/components/nav/app-nav"
 import {
   ApiRequestError,
   deleteForm,
@@ -123,20 +125,23 @@ export function DashboardView() {
   const [confirmOpen, setConfirmOpen] = useState(false)
 
   const loadForms = useCallback(async () => {
-    setFormsLoading(true)
     setFormsError(null)
     try {
       const data = await fetchMyForms()
       setForms(data)
-    } catch {
-      setFormsError("Could not load your forms. Please try again.")
+    } catch (err) {
+      setFormsError(
+        err instanceof ApiRequestError
+          ? err.message
+          : "Could not load your forms. Please try again."
+      )
     } finally {
       setFormsLoading(false)
     }
   }, [])
 
   useEffect(() => {
-    loadForms()
+    void loadForms()
   }, [loadForms])
 
   function openConfirmDialog(
@@ -316,6 +321,16 @@ export function DashboardView() {
             </Badge>
           </div>
 
+          <div className="hidden lg:block">
+            <AppNavLinks />
+          </div>
+          <Button size="sm" variant="ghost" className="lg:hidden" asChild>
+            <Link href="/connect-claude">
+              <BotIcon />
+              <span className="hidden sm:inline">Connect Claude</span>
+            </Link>
+          </Button>
+
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button variant="ghost" className="gap-2 px-2">
@@ -453,7 +468,13 @@ export function DashboardView() {
                 All forms you have created ({forms.length})
               </CardDescription>
             </div>
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
+              <Button size="sm" variant="outline" asChild>
+                <Link href="/connect-claude">
+                  <BotIcon />
+                  Connect Claude
+                </Link>
+              </Button>
               <Button size="sm" variant="outline" asChild>
                 <Link href="/create">
                   <PlusIcon />
@@ -481,9 +502,26 @@ export function DashboardView() {
             ) : formsError ? (
               <p className="text-sm text-destructive">{formsError}</p>
             ) : forms.length === 0 ? (
-              <p className="text-sm text-muted-foreground">
-                No forms yet. Create your first form to see it here.
-              </p>
+              <div className="rounded-lg border border-dashed border-border p-6 text-center">
+                <p className="text-sm text-muted-foreground">
+                  No forms yet. Create one yourself, or let Claude draft one for
+                  you.
+                </p>
+                <div className="mt-4 flex flex-wrap justify-center gap-2">
+                  <Button size="sm" asChild>
+                    <Link href="/connect-claude">
+                      <BotIcon />
+                      Connect Claude
+                    </Link>
+                  </Button>
+                  <Button size="sm" variant="outline" asChild>
+                    <Link href="/create">
+                      <PlusIcon />
+                      Create form
+                    </Link>
+                  </Button>
+                </div>
+              </div>
             ) : (
               <Table>
                 <TableHeader>
@@ -506,10 +544,15 @@ export function DashboardView() {
                             {form.description}
                           </span>
                         ) : null}
+                        {form.source === "claude" && (
+                          <Badge variant="secondary" className="mt-1.5">
+                            Created by Claude
+                          </Badge>
+                        )}
                       </TableCell>
                       <TableCell>
                         <Link
-                          href={`/${form.formSlug}`}
+                          href={`/f/${form.formSlug}`}
                           className="rounded bg-muted px-1.5 py-0.5 text-xs font-medium text-primary hover:underline"
                         >
                           {form.formSlug}
@@ -532,7 +575,14 @@ export function DashboardView() {
                         {formatDate(form.createdAt)}
                       </TableCell>
                       <TableCell className="text-right">
-                        <div className="flex justify-end gap-1.5">
+                        <div className="flex flex-wrap justify-end gap-1.5">
+                          {form.settings.status === "draft" && (
+                            <Button size="sm" asChild>
+                              <Link href={`/forms/${form.formSlug}/edit`}>
+                                Review &amp; publish
+                              </Link>
+                            </Button>
+                          )}
                           {form.settings.status === "archived" ? (
                             <Button
                               size="sm"
@@ -583,7 +633,7 @@ export function DashboardView() {
                             asChild
                             disabled={actionSlug === form.formSlug}
                           >
-                            <Link href={`/edit/${form.formSlug}`}>
+                            <Link href={`/forms/${form.formSlug}/edit`}>
                               <Edit2Icon />
                               <span className="hidden sm:inline">Edit</span>
                             </Link>

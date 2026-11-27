@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react"
 import Link from "next/link"
-import { Loader2Icon, LockIcon, ShieldXIcon } from "lucide-react"
+import { CheckIcon, Loader2Icon, LockIcon, ShieldXIcon } from "lucide-react"
 
 import { AuthDialogs } from "@/components/auth/auth-dialogs"
 import { QuestionField, type AnswerValue } from "@/components/form/question-field"
@@ -23,16 +23,6 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card"
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog"
 import { FieldError } from "@/components/ui/field"
 import { Skeleton } from "@/components/ui/skeleton"
 
@@ -59,6 +49,13 @@ export function PublicFormPage({ slug }: PublicFormPageProps) {
 
     try {
       const data = await fetchFormBySlug(slug)
+
+      if (data.settings.status === "archived") {
+        setForm(null)
+        setAccessState("closed")
+        setAccessMessage("This form is closed and is no longer accepting responses.")
+        return
+      }
 
       if (data.settings.status !== "published") {
         setForm(null)
@@ -101,7 +98,7 @@ export function PublicFormPage({ slug }: PublicFormPageProps) {
 
   useEffect(() => {
     if (authLoading) return
-    loadForm()
+    void loadForm()
   }, [authLoading, isAuthenticated, loadForm])
 
   function setAnswer(questionId: string, value: AnswerValue) {
@@ -113,16 +110,48 @@ export function PublicFormPage({ slug }: PublicFormPageProps) {
 
     for (const question of form.questions) {
       const value = answers[question._id]
-      if (!question.required) continue
+      const empty =
+        value === undefined || value === null || value === "" ||
+        (Array.isArray(value) && value.length === 0)
 
-      if (value === undefined || value === "" || value === null) {
+      if (question.required && empty) {
         return `"${question.label}" is required`
       }
-      if (
-        question.type === "checkbox" &&
-        (!Array.isArray(value) || value.length === 0)
-      ) {
-        return `"${question.label}" is required`
+      if (empty) continue
+
+      if (question.type === "number") {
+        const numberValue = Number(value)
+        if (Number.isNaN(numberValue)) {
+          return `"${question.label}" must be a number`
+        }
+        if (
+          question.validation?.min !== undefined &&
+          numberValue < question.validation.min
+        ) {
+          return `"${question.label}" is below the minimum value`
+        }
+        if (
+          question.validation?.max !== undefined &&
+          numberValue > question.validation.max
+        ) {
+          return `"${question.label}" exceeds the maximum value`
+        }
+      }
+
+      if (question.type === "text" || question.type === "textarea") {
+        const text = String(value)
+        if (
+          question.validation?.minLength !== undefined &&
+          text.length < question.validation.minLength
+        ) {
+          return `"${question.label}" is too short`
+        }
+        if (
+          question.validation?.maxLength !== undefined &&
+          text.length > question.validation.maxLength
+        ) {
+          return `"${question.label}" is too long`
+        }
       }
     }
     return null
@@ -178,7 +207,7 @@ export function PublicFormPage({ slug }: PublicFormPageProps) {
   }
 
   return (
-    <div className="min-h-screen bg-background px-4 py-10">
+    <div className="min-h-screen bg-background px-4 py-6 sm:py-10">
       <AuthDialogs mode={authMode} onModeChange={setAuthMode} />
 
       <div className="mx-auto max-w-2xl">
@@ -196,6 +225,16 @@ export function PublicFormPage({ slug }: PublicFormPageProps) {
             title="Form not found"
             description={
               accessMessage ?? "This form does not exist or was removed."
+            }
+          />
+        )}
+
+        {accessState === "closed" && (
+          <AccessCard
+            title="This form is closed"
+            description={
+              accessMessage ??
+              "This form is no longer accepting responses."
             }
           />
         )}
@@ -234,84 +273,51 @@ export function PublicFormPage({ slug }: PublicFormPageProps) {
           />
         )}
 
-        {accessState === "ready" && form && (
-          <>
-            <AlertDialog
-              open={submitted}
-              onOpenChange={(open) => {
-                if (!open) {
-                  setSubmitted(false)
-                  setAnswers({})
-                }
-              }}
-            >
-              <AlertDialogContent>
-                <AlertDialogHeader>
-                  <AlertDialogTitle>Response submitted</AlertDialogTitle>
-                  <AlertDialogDescription>
-                    Thank you! Your response has been submitted successfully.
-                  </AlertDialogDescription>
-                </AlertDialogHeader>
-                <AlertDialogFooter>
-                  <AlertDialogCancel>Close</AlertDialogCancel>
-                  <AlertDialogAction
-                    variant="outline"
-                    onClick={() => {
-                      setSubmitted(false)
-                      setAnswers({})
-                    }}
-                  >
-                    Continue
-                  </AlertDialogAction>
-                </AlertDialogFooter>
-              </AlertDialogContent>
-            </AlertDialog>
+        {accessState === "ready" && form && submitted ? (
+          <AccessCard
+            icon={<CheckIcon className="size-8 text-primary" />}
+            title="Response submitted"
+            description="Thank you! Your response has been submitted successfully."
+          />
+        ) : null}
 
-            <Card>
-              <CardHeader>
-                <div className="flex flex-wrap items-center gap-2">
-                  <CardTitle>{form.title}</CardTitle>
-                  {form.settings.restricted && (
-                    <Badge variant="outline">Restricted</Badge>
-                  )}
-                </div>
-                {form.description && (
-                  <CardDescription>{form.description}</CardDescription>
+        {accessState === "ready" && form && !submitted && (
+          <Card>
+            <CardHeader>
+              <div className="flex flex-wrap items-center gap-2">
+                <CardTitle className="break-words">{form.title}</CardTitle>
+                {form.settings.restricted && (
+                  <Badge variant="outline">Restricted</Badge>
                 )}
-              </CardHeader>
-
-              {submitted ? (
-                <CardContent>
-                  <p className="text-sm text-muted-foreground">
-                    Thank you! Your response has been submitted successfully.
-                  </p>
-                </CardContent>
-              ) : (
-                <form onSubmit={handleSubmit}>
-                  <CardContent className="flex flex-col gap-6">
-                    {[...form.questions]
-                      .sort((a, b) => a.order - b.order)
-                      .map((question) => (
-                        <QuestionField
-                          key={question._id}
-                          question={question}
-                          value={answers[question._id]}
-                          onChange={(v) => setAnswer(question._id, v)}
-                          disabled={submitting}
-                        />
-                      ))}
-                    {submitError && <FieldError>{submitError}</FieldError>}
-                  </CardContent>
-                  <CardFooter className="mt-5">
-                    <Button type="submit" disabled={submitting} className="w-full">
-                      {submitting && <Loader2Icon className="animate-spin" />}
-                      Submit
-                    </Button>
-                  </CardFooter>
-                </form>
+              </div>
+              {form.description && (
+                <CardDescription>{form.description}</CardDescription>
               )}
-            </Card>
-          </>
+            </CardHeader>
+
+            <form onSubmit={handleSubmit}>
+              <CardContent className="flex flex-col gap-6">
+                {[...form.questions]
+                  .sort((a, b) => a.order - b.order)
+                  .map((question) => (
+                    <QuestionField
+                      key={question._id}
+                      question={question}
+                      value={answers[question._id]}
+                      onChange={(v) => setAnswer(question._id, v)}
+                      disabled={submitting}
+                    />
+                  ))}
+                {submitError && <FieldError>{submitError}</FieldError>}
+              </CardContent>
+              <CardFooter className="mt-5">
+                <Button type="submit" disabled={submitting} className="w-full">
+                  {submitting && <Loader2Icon className="animate-spin" />}
+                  Submit
+                </Button>
+              </CardFooter>
+            </form>
+          </Card>
         )}
       </div>
     </div>

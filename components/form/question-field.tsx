@@ -60,6 +60,8 @@ export function QuestionField({
           value={(value as string) ?? ""}
           onChange={(e) => onChange(e.target.value)}
           disabled={disabled}
+          minLength={question.validation?.minLength}
+          maxLength={question.validation?.maxLength}
           required={question.required}
           rows={4}
           className={cn(

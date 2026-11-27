@@ -12,14 +12,16 @@ import {
 } from "lucide-react"
 
 import { useAuth } from "@/contexts/auth-provider"
+import { AppNavLinks } from "@/components/nav/app-nav"
 import {
+  ApiRequestError,
   fetchFormBySlug,
   fetchFormResponses,
   fetchFormAnalytics,
   fetchMyForms,
 } from "@/lib/api"
 
-import type { FormDetail, FormSummary } from "@/types/form"
+import type { FormDetail, FormQuestion, FormSummary } from "@/types/form"
 import type { FormResponse } from "@/types/response"
 
 import { Badge } from "@/components/ui/badge"
@@ -67,6 +69,8 @@ const CHART_COLORS = [
 ]
 
 const PAGE_SIZE = 20
+const EXPORT_PAGE_SIZE = 100
+const EXPORT_LIMIT = 1000
 
 function formatDateTime(iso: string) {
   return new Date(iso).toLocaleString(undefined, {
@@ -78,9 +82,51 @@ function formatDateTime(iso: string) {
   })
 }
 
-function formatAnswerValue(value: string | number | string[]) {
-  if (Array.isArray(value)) return value.join(", ")
-  return String(value)
+function displayAnswer(
+  value: string | number | string[] | undefined,
+  question?: FormQuestion
+) {
+  if (value === undefined || value === null) return ""
+  const labels = new Map(
+    question?.options?.map((option) => [option.value, option.label]) ?? []
+  )
+  if (Array.isArray(value)) {
+    return value.map((item) => labels.get(item) ?? item).join(", ")
+  }
+  const text = String(value)
+  return labels.get(text) ?? text
+}
+
+function escapeCsv(value: string) {
+  return /[",\r\n]/.test(value) ? `"${value.replaceAll('"', '""')}"` : value
+}
+
+function toCsv(headers: string[], rows: string[][]) {
+  return [headers, ...rows]
+    .map((row) => row.map(escapeCsv).join(","))
+    .join("\r\n")
+}
+
+function downloadFile(content: string, filename: string, type: string) {
+  const url = URL.createObjectURL(new Blob([content], { type }))
+  const link = document.createElement("a")
+  link.href = url
+  link.download = filename
+  link.click()
+  URL.revokeObjectURL(url)
+}
+
+async function fetchAllResponses(slug: string, total: number) {
+  const limit = Math.min(total, EXPORT_LIMIT)
+  const all: FormResponse[] = []
+
+  for (let page = 1; all.length < limit; page += 1) {
+    const data = await fetchFormResponses(slug, page, EXPORT_PAGE_SIZE)
+    if (data.responses.length === 0) break
+    all.push(...data.responses)
+  }
+
+  return all.slice(0, limit)
 }
 
 export function ResponsesView() {
@@ -102,7 +148,7 @@ export function ResponsesView() {
   const [formsLoading, setFormsLoading] = useState(true)
   const [dataLoading, setDataLoading] = useState(false)
   const [downloadLoading, setDownloadLoading] = useState(false)
-  const [analytics, setAnalytics] = useState<any | null>(null)
+  const [analytics, setAnalytics] = useState<Record<string, unknown> | null>(null)
   const [analyticsLoading, setAnalyticsLoading] = useState(false)
   const [analyticsError, setAnalyticsError] = useState<string | null>(null)
 
@@ -122,7 +168,7 @@ export function ResponsesView() {
       try {
         const data = await fetchFormAnalytics(selectedSlug)
         setAnalytics(data)
-      } catch (e) {
+      } catch {
         setAnalytics(null)
         setAnalyticsError("Could not load analytics for this form.")
       } finally {
@@ -171,17 +217,21 @@ export function ResponsesView() {
       setResponses(data.responses)
       setTotal(data.total)
       setTotalPages(data.totalPages)
-    } catch {
+    } catch (err) {
       setFormDetail(null)
       setResponses([])
-      setError("Could not load responses for this form.")
+      setError(
+        err instanceof ApiRequestError
+          ? err.message
+          : "Could not load responses for this form."
+      )
     } finally {
       setDataLoading(false)
     }
   }, [selectedSlug, page])
 
   useEffect(() => {
-    loadResponses()
+    void loadResponses()
   }, [loadResponses])
 
   function handleFormChange(slug: string) {
@@ -189,20 +239,14 @@ export function ResponsesView() {
     setPage(1)
   }
 
-  async function handleDownloadXlsx() {
-    if (!formDetail || total === 0) return
+  async function handleDownloadCsv() {
+    if (!formDetail || !selectedSlug || total === 0) return
 
     setDownloadLoading(true)
+    setError(null)
 
     try {
-      // Ensure we export ALL responses, not just the current page
-      let allResponses: FormResponse[] = responses
-
-      if (selectedSlug && total > responses.length) {
-        const data = await fetchFormResponses(selectedSlug, 1, total)
-        allResponses = data.responses
-      }
-
+      const allResponses = await fetchAllResponses(selectedSlug, total)
       const headers = [
         "Submitted",
         "Respondent",
@@ -218,20 +262,66 @@ export function ResponsesView() {
           formatDateTime(response.createdAt),
           response.email ?? "Anonymous",
           ...formDetail.questions.map((question) =>
-            formatAnswerValue(answerMap.get(question._id) ?? "")
+            displayAnswer(answerMap.get(question._id), question)
+          ),
+        ]
+      })
+
+      // BOM helps Excel read UTF-8 answers correctly.
+      downloadFile(
+        "\uFEFF" + toCsv(headers, rows),
+        `${formDetail.formSlug}-responses.csv`,
+        "text/csv;charset=utf-8"
+      )
+    } catch (err) {
+      setError(
+        err instanceof ApiRequestError
+          ? err.message
+          : "Could not download responses. Please try again."
+      )
+    } finally {
+      setDownloadLoading(false)
+    }
+  }
+
+  async function handleDownloadXlsx() {
+    if (!formDetail || !selectedSlug || total === 0) return
+
+    setDownloadLoading(true)
+    setError(null)
+
+    try {
+      const allResponses = await fetchAllResponses(selectedSlug, total)
+      const headers = [
+        "Submitted",
+        "Respondent",
+        ...formDetail.questions.map((question) => question.label),
+      ]
+
+      const rows = allResponses.map((response) => {
+        const answerMap = new Map(
+          response.answers.map((answer) => [answer.questionId, answer.value])
+        )
+
+        return [
+          formatDateTime(response.createdAt),
+          response.email ?? "Anonymous",
+          ...formDetail.questions.map((question) =>
+            displayAnswer(answerMap.get(question._id), question)
           ),
         ]
       })
 
       const worksheet = utils.aoa_to_sheet([headers, ...rows])
-
       const workbook = utils.book_new()
-
       utils.book_append_sheet(workbook, worksheet, "Responses")
-
       writeFile(workbook, `${formDetail.formSlug}-responses.xlsx`)
-    } catch {
-      setError("Could not download responses. Please try again.")
+    } catch (err) {
+      setError(
+        err instanceof ApiRequestError
+          ? err.message
+          : "Could not download responses. Please try again."
+      )
     } finally {
       setDownloadLoading(false)
     }
@@ -247,6 +337,10 @@ export function ResponsesView() {
             <MessageSquareIcon className="size-5 text-primary" />
 
             <span className="font-semibold tracking-tight">Responses</span>
+          </div>
+
+          <div className="hidden lg:block">
+            <AppNavLinks />
           </div>
 
           <Button variant="outline" size="sm" asChild>
@@ -275,24 +369,34 @@ export function ResponsesView() {
               <CardTitle>Select a form</CardTitle>
 
               <CardDescription>
-                View submissions for each form you own
+                View submissions for each form you own. Exports include up to{" "}
+                {EXPORT_LIMIT} responses per form.
               </CardDescription>
             </div>
 
-            <Button
-              size="sm"
-              disabled={
-                !formDetail || responses.length === 0 || downloadLoading
-              }
-              onClick={
-                () => {
+            <div className="flex flex-wrap gap-2">
+              <Button
+                size="sm"
+                disabled={!formDetail || total === 0 || downloadLoading}
+                onClick={() => {
+                  track("Download CSV")
+                  handleDownloadCsv()
+                }}
+              >
+                {downloadLoading ? "Downloading..." : "Download CSV"}
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={!formDetail || total === 0 || downloadLoading}
+                onClick={() => {
                   track("Download XLSX")
                   handleDownloadXlsx()
-                }
-              }
-            >
-              {downloadLoading ? "Downloading..." : "Download XLSX"}
-            </Button>
+                }}
+              >
+                XLSX
+              </Button>
+            </div>
           </CardHeader>
 
           <CardContent>
@@ -400,10 +504,11 @@ export function ResponsesView() {
                   </div>
 
                   <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
-                    {analytics.questionsAnalytics?.map((qa: any) => {
+                    {(analytics.questionsAnalytics as Array<Record<string, unknown>> | undefined)?.map((qa) => {
                       const question = formDetail?.questions.find(
                         (q) => q._id === String(qa.questionId)
                       )
+                      const qaType = String(qa.type)
 
                       return (
                         <div
@@ -418,12 +523,12 @@ export function ResponsesView() {
                             </h4>
 
                             <p className="mt-1 text-sm text-muted-foreground capitalize">
-                              {qa.type} question
+                              {qaType} question
                             </p>
                           </div>
 
                           <div className="text-sm text-muted-foreground">
-                            {qa.type === "number" && qa.numberStats ? (
+                            {qaType === "number" && qa.numberStats ? (
                               <div className="grid grid-cols-2 gap-2 sm:gap-3 md:grid-cols-3 xl:grid-cols-6">
                                 <div className="rounded-lg border p-2 sm:p-3">
                                   <div className="text-xs text-muted-foreground">
@@ -489,7 +594,7 @@ export function ResponsesView() {
                                   </div>
                                 </div>
                               </div>
-                            ) : qa.type === "radio" && qa.optionStats ? (
+                            ) : qaType === "radio" && qa.optionStats ? (
                               <div className="w-full">
                                 <div className="w-full">
                                   <div className="h-[260px] w-full sm:h-[320px] md:h-[340px]">
@@ -515,7 +620,7 @@ export function ResponsesView() {
                                           labelLine={false}
                                         >
                                           {qa.optionStats.map(
-                                            (_: any, idx: number) => (
+                                            (_: unknown, idx: number) => (
                                               <Cell
                                                 key={`cell-${idx}`}
                                                 fill={
@@ -542,7 +647,7 @@ export function ResponsesView() {
                                   </div>
                                 </div>
                               </div>
-                            ) : qa.type === "checkbox" && qa.checkboxStats ? (
+                            ) : qaType === "checkbox" && qa.checkboxStats ? (
                               <div className="w-full overflow-hidden">
                                 <div className="h-[260px] w-full sm:h-[320px]">
                                   <ResponsiveContainer
@@ -598,7 +703,7 @@ export function ResponsesView() {
                                         maxBarSize={52}
                                       >
                                         {qa.checkboxStats.map(
-                                          (_: any, idx: number) => (
+                                          (_: unknown, idx: number) => (
                                             <Cell
                                               key={`bar-${idx}`}
                                               fill={
@@ -694,8 +799,9 @@ export function ResponsesView() {
                                 <TableCell
                                   key={`${response._id}-${question._id}`}
                                 >
-                                  {formatAnswerValue(
-                                    answerMap.get(question._id) ?? ""
+                                  {displayAnswer(
+                                    answerMap.get(question._id),
+                                    question
                                   )}
                                 </TableCell>
                               ))}

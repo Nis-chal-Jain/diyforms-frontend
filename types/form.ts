@@ -41,6 +41,7 @@ export type FormSummary = {
   title: string
   description?: string
   settings: FormSettings
+  source?: "dashboard" | "claude"
   totalResponses: number
   createdAt: string
   updatedAt: string
@@ -59,6 +60,7 @@ export type FormAccessState =
   | "loading"
   | "ready"
   | "not_found"
+  | "closed"
   | "login_required"
   | "access_denied"
   | "already_submitted"

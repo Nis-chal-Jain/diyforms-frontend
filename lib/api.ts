@@ -1,4 +1,10 @@
-import { API_ANALYTICS, API_FORMS, API_RESPONSES, API_USERS } from "@/lib/config"
+import {
+  API_ANALYTICS,
+  API_CONNECTOR_TOKENS,
+  API_FORMS,
+  API_RESPONSES,
+  API_USERS,
+} from "@/lib/config"
 import type { FormResponsesPage } from "@/types/response"
 import {
   clearTokens,
@@ -15,6 +21,7 @@ import type {
 } from "@/types/form"
 import type { ApiErrorBody, ApiSuccess } from "@/types/user"
 import type { User } from "@/types/user"
+import type { ConnectorToken, NewConnectorToken } from "@/types/connector-token"
 
 type RequestOptions = {
   method?: string
@@ -170,6 +177,35 @@ export async function checkVerified(): Promise<boolean> {
     { auth: true }
   )
   return json.data.verified
+}
+
+export async function fetchConnectorTokens(): Promise<ConnectorToken[]> {
+  const json = await apiRequest<ApiSuccess<{ tokens: ConnectorToken[] }>>("/", {
+    auth: true,
+    baseUrl: API_CONNECTOR_TOKENS,
+  })
+  return json.data.tokens
+}
+
+export async function createConnectorToken(
+  name?: string
+): Promise<NewConnectorToken> {
+  const json = await apiRequest<ApiSuccess<NewConnectorToken>>("/", {
+    method: "POST",
+    body: name?.trim() ? { name: name.trim() } : {},
+    auth: true,
+    baseUrl: API_CONNECTOR_TOKENS,
+  })
+  return json.data
+}
+
+export async function revokeConnectorToken(id: string): Promise<void> {
+  await apiRequest<ApiSuccess<unknown>>(`/${id}`, {
+    method: "DELETE",
+    auth: true,
+    baseUrl: API_CONNECTOR_TOKENS,
+    retry: false,
+  })
 }
 
 export async function sendEmailOtp(): Promise<void> {
